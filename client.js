@@ -9,31 +9,65 @@ window.__ModuleLoader__.load({
     const reactDomModule = require("react-dom");
     const ReactDOM = reactDomModule && reactDomModule.default && reactDomModule.default.createPortal ? reactDomModule.default : reactDomModule;
     const h = React.createElement;
-    const { useState, useEffect, useRef, useMemo, useCallback } = React;
+    const { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } = React;
+    const useLayout = typeof useLayoutEffect === "function" ? useLayoutEffect : useEffect;
 
     const SLOT = "conversation.session.header.utilities";
     const STYLE_ID = "dsh-message-nav-style";
     const STORAGE_KEY = "dsh-message-nav:v1";
     const LOAD_OLDER_RE = /加载更早|load earlier/i;
+    const RAIL_WIDTH = 44;
+    const PANEL_MAX_WIDTH = 300;
+    const DETAIL_MAX_WIDTH = 440;
+    const MAX_MARKERS = 20;
+    const RAIL_CHROME = 30;
+    const EMPTY_ITEMS = [];
 
     /* ------------------------------------------------------------------ */
     /* small helpers                                                       */
     /* ------------------------------------------------------------------ */
 
-    const EMPTY_ITEMS = [];
-    const selectNavigation = (snapshot) => snapshot && snapshot.navigation ? snapshot.navigation.items() : EMPTY_ITEMS;
+    const selectNavigation = (snapshot) => (snapshot && snapshot.navigation ? snapshot.navigation.items() : EMPTY_ITEMS);
 
     function sleep(ms) {
       return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function nextFrame() {
+      return new Promise((resolve) => {
+        if (typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => resolve());
+        } else {
+          setTimeout(resolve, 16);
+        }
+      });
+    }
+
+    function clamp(value, min, max) {
+      if (max < min) return min;
+      return Math.max(min, Math.min(max, value));
+    }
+
+    async function waitUntil(check, timeout) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try {
+          if (check()) return true;
+        } catch {
+          /* keep polling */
+        }
+        await sleep(120);
+      }
+      return false;
     }
 
     function readPrefs() {
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
-        return { hidden: parsed.hidden === true, pinned: parsed.pinned === true };
+        return { hidden: parsed.hidden === true };
       } catch {
-        return { hidden: false, pinned: false };
+        return { hidden: false };
       }
     }
 
@@ -87,14 +121,22 @@ window.__ModuleLoader__.load({
       return String(text || "").replace(/\s+/g, " ").trim();
     }
 
-    function scrollerEl() {
-      return document.querySelector("[data-conversation-scroll]")
-        || document.scrollingElement
-        || document.documentElement;
+    function promptPreview(text, limit) {
+      const line = singleLine(text);
+      if (limit && line.length > limit) return line.slice(0, limit - 1) + "…";
+      return line;
     }
 
-    function flowEl() {
-      return document.querySelector("[data-chat-flow]");
+    function multilineText(text, limit) {
+      let value = String(text || "").replace(/\r\n?/g, "\n");
+      value = value
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+$/g, ""))
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      if (limit && value.length > limit) return value.slice(0, limit - 1) + "…";
+      return value;
     }
 
     function cssEscape(value) {
@@ -102,9 +144,82 @@ window.__ModuleLoader__.load({
       return String(value).replace(/["\\]/g, "\\$&");
     }
 
-    function findAnchorEl(anchorKey) {
+    /* ------------------------------------------------------------------ */
+    /* DOM geometry                                                        */
+    /* ------------------------------------------------------------------ */
+
+    function intersectArea(rect, viewportW, viewportH) {
+      const w = Math.max(0, Math.min(rect.right, viewportW) - Math.max(rect.left, 0));
+      const h = Math.max(0, Math.min(rect.bottom, viewportH) - Math.max(rect.top, 0));
+      return w * h;
+    }
+
+    function flowElements() {
+      try {
+        return Array.from(document.querySelectorAll("[data-chat-flow]"));
+      } catch {
+        return [];
+      }
+    }
+
+    /** The main visible transcript column (largest on-screen area). */
+    function activeFlowEl() {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      let best = null;
+      let bestArea = 0;
+      for (const el of flowElements()) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 50 || rect.height < 40) continue;
+        const area = intersectArea(rect, vw, vh);
+        if (area > bestArea) {
+          best = el;
+          bestArea = area;
+        }
+      }
+      if (best) return best;
+      return flowElements().find((el) => el.getBoundingClientRect().width >= 50) || null;
+    }
+
+    /** The scrolling transcript container that owns `flow` (`.V4vHZW_scroll`). */
+    function scrollerOf(flow) {
+      let node = flow ? flow.parentElement : null;
+      while (node && node !== document.documentElement && node !== document.body) {
+        try {
+          const oy = window.getComputedStyle(node).overflowY;
+          if (oy === "auto" || oy === "scroll" || oy === "overlay") return node;
+        } catch {
+          /* ignore */
+        }
+        node = node.parentElement;
+      }
+      if (flow && typeof flow.closest === "function") {
+        const outer = flow.closest("[data-conversation-scroll]");
+        if (outer) return outer;
+      }
+      return document.scrollingElement || document.documentElement;
+    }
+
+    /** Nearest ancestor of `el` that actually scrolls vertically. */
+    function nearestScroller(el) {
+      let node = el ? el.parentElement : null;
+      while (node && node !== document.documentElement && node !== document.body) {
+        try {
+          const oy = window.getComputedStyle(node).overflowY;
+          if ((oy === "auto" || oy === "scroll" || oy === "overlay") && node.scrollHeight > node.clientHeight + 1) {
+            return node;
+          }
+        } catch {
+          /* ignore */
+        }
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    function findAnchorEl(flow, anchorKey) {
       if (!anchorKey) return null;
-      const root = flowEl() || document;
+      const root = flow || activeFlowEl() || document;
       try {
         const el = root.querySelector('[data-chat-anchor-key="' + cssEscape(anchorKey) + '"]');
         if (el) return el;
@@ -118,11 +233,12 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Locate the DOM row for one Turn; prefer the user bubble. */
+    /** Locate the DOM row for one Turn; prefer the anchored user bubble. */
     function findTurnEl(turn, anchorKey) {
-      const anchored = findAnchorEl(anchorKey);
+      const flow = activeFlowEl();
+      const anchored = findAnchorEl(flow, anchorKey);
       if (anchored) return anchored;
-      const root = flowEl() || document;
+      const root = flow || document;
       let rows = [];
       try {
         rows = root.querySelectorAll('[data-chat-turn="' + Number(turn) + '"]');
@@ -137,10 +253,10 @@ window.__ModuleLoader__.load({
     }
 
     function findLoadOlderButton() {
-      const root = flowEl() || document;
+      const flow = activeFlowEl() || document;
       let buttons = [];
       try {
-        buttons = root.querySelectorAll("button");
+        buttons = flow.querySelectorAll("button");
       } catch {
         buttons = [];
       }
@@ -148,48 +264,192 @@ window.__ModuleLoader__.load({
         const text = (button.textContent || "").trim();
         if (LOAD_OLDER_RE.test(text)) return button;
       }
+      try {
+        const all = document.querySelectorAll("button");
+        for (const button of all) {
+          const text = (button.textContent || "").trim();
+          if (text.length <= 16 && LOAD_OLDER_RE.test(text)) return button;
+        }
+      } catch {
+        /* ignore */
+      }
       return null;
     }
 
+    function flashElement(el) {
+      try {
+        el.setAttribute("data-dsh-mn-flash", "1");
+        setTimeout(() => {
+          try {
+            el.removeAttribute("data-dsh-mn-flash");
+          } catch {
+            /* ignore */
+          }
+        }, 900);
+      } catch {
+        /* ignore */
+      }
+    }
+
+    /** Fallback jump: scroll the transcript container to the turn element. */
     function scrollToTurnEl(el) {
       if (!el) return false;
-      const scroller = el.closest("[data-conversation-scroll]") || scrollerEl();
+      const scroller = nearestScroller(el) || scrollerOf(activeFlowEl());
       const reduce = typeof window.matchMedia === "function"
         && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const behavior = reduce ? "auto" : "smooth";
       if (scroller && typeof scroller.scrollTo === "function") {
         const sr = scroller.getBoundingClientRect();
         const er = el.getBoundingClientRect();
-        const top = Math.max(0, scroller.scrollTop + (er.top - sr.top) - Math.max(20, sr.height * 0.16));
+        const top = Math.max(0, scroller.scrollTop + (er.top - sr.top) - Math.max(24, sr.height * 0.18));
         try {
           scroller.scrollTo({ top, behavior });
         } catch {
           scroller.scrollTop = top;
         }
+      } else if (scroller) {
+        const sr = scroller.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        scroller.scrollTop = Math.max(0, scroller.scrollTop + (er.top - sr.top) - Math.max(24, sr.height * 0.18));
       } else if (typeof el.scrollIntoView === "function") {
         el.scrollIntoView({ block: "center", behavior });
       }
-      try {
-        el.setAttribute("data-dsh-mn-flash", "1");
-        setTimeout(() => {
-          try { el.removeAttribute("data-dsh-mn-flash"); } catch { /* ignore */ }
-        }, 900);
-      } catch {
-        /* ignore */
-      }
+      flashElement(el);
       return true;
     }
 
     /* ------------------------------------------------------------------ */
-    /* hooks                                                               */
+    /* DSH's own TurnNavigator: hidden via CSS but still mounted           */
     /* ------------------------------------------------------------------ */
 
-    /** Track the left rail anchor: hug the transcript column's left gutter. */
-    function useGeometry(active) {
+    /** The shipped `<nav>` that hosts the turn rail (hidden, kept alive for navigation). */
+    function nativeNav() {
+      try {
+        const navs = document.querySelectorAll("nav");
+        for (const nav of navs) {
+          if (nav.querySelector("button[data-index]")) return nav;
+        }
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
+
+    function markTurnNumber(button) {
+      if (!button) return null;
+      const label = button.getAttribute("aria-label") || "";
+      const match = label.match(/(\d+)(?!.*\d)/);
+      return match ? Number(match[1]) : null;
+    }
+
+    /** Active Turn as tracked by DSH's reading logic (`aria-current` on its rail). */
+    function nativeActiveTurn() {
+      const nav = nativeNav();
+      if (!nav) return null;
+      const current = nav.querySelector('button[data-index][aria-current="true"]');
+      return current ? markTurnNumber(current) : null;
+    }
+
+    /**
+     * Navigate through DSH's own rail button for `turn` (handles loading an
+     * unloaded Turn and re-measuring the virtualized transcript for us).
+     * The rail is virtualized, so scroll it until the wanted mark is rendered.
+     */
+    async function clickNativeMark(orderIndex, turn) {
+      const nav = nativeNav();
+      if (!nav) return false;
+      const scroller = nav.firstElementChild;
+      const pick = () => {
+        const marks = Array.from(nav.querySelectorAll("button[data-index]"));
+        for (const mark of marks) {
+          if (markTurnNumber(mark) === turn) return mark;
+        }
+        if (typeof orderIndex === "number" && orderIndex >= 0) {
+          const byIndex = marks.find((mark) => mark.getAttribute("data-index") === String(orderIndex));
+          if (byIndex && markTurnNumber(byIndex) === null) return byIndex;
+        }
+        return null;
+      };
+      let mark = pick();
+      if (!mark && scroller && typeof scroller.scrollTop === "number") {
+        // Calibrate rail index from whatever mark is currently rendered.
+        let delta = 0;
+        const rendered = Array.from(nav.querySelectorAll("button[data-index]"));
+        for (const candidate of rendered) {
+          const value = markTurnNumber(candidate);
+          const index = Number(candidate.getAttribute("data-index"));
+          if (value !== null && Number.isFinite(index)) {
+            delta = index - value;
+            break;
+          }
+        }
+        const targetIndex = Math.max(0, turn + delta);
+        const view = scroller.clientHeight || 0;
+        const deadline = Date.now() + 800;
+        while (!mark && Date.now() < deadline) {
+          scroller.scrollTop = Math.max(0, targetIndex * 10 - Math.max(0, view / 2 - 5));
+          await nextFrame();
+          mark = pick();
+          if (!mark) await sleep(50);
+        }
+      }
+      if (!mark) return false;
+      try {
+        mark.click();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* geometry hooks                                                      */
+    /* ------------------------------------------------------------------ */
+
+    function measureNav(count) {
+      const flow = activeFlowEl();
+      if (!flow) return null;
+      const scroller = scrollerOf(flow);
+      const fr = flow.getBoundingClientRect();
+      const sr = scroller.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const bounds = {
+        left: Math.round(Math.max(0, sr.left)),
+        right: Math.round(Math.min(vw, sr.right)),
+        top: Math.round(Math.max(0, sr.top)),
+        bottom: Math.round(Math.min(vh, sr.bottom)),
+      };
+      bounds.width = bounds.right - bounds.left;
+      bounds.height = bounds.bottom - bounds.top;
+      if (bounds.height < 140 || bounds.width < 320 || fr.width < 200) return null;
+      const markerCount = Math.max(1, Math.min(MAX_MARKERS, count));
+      const desired = Math.max(32, markerCount * 32 + RAIL_CHROME);
+      const height = Math.round(Math.min(desired, bounds.height));
+      const markerHeight = Math.max(1, Math.min(32, (height - RAIL_CHROME) / Math.max(1, markerCount)));
+      // Sit in the gutter right beside the transcript column; fall back to the
+      // conversation pane's left edge when the pane is too narrow.
+      let left = Math.round(fr.left - RAIL_WIDTH - 6);
+      if (left < bounds.left + 8) left = bounds.left + 8;
+      left = Math.max(bounds.left + 8, Math.min(left, bounds.right - RAIL_WIDTH - 4));
+      const top = Math.round(bounds.top + (bounds.height - height) / 2);
+      return { left, top, height, markerHeight, bounds };
+    }
+
+    function sameGeo(a, b) {
+      if (a === b) return true;
+      if (!a || !b) return false;
+      return a.left === b.left && a.top === b.top && a.height === b.height
+        && a.markerHeight === b.markerHeight
+        && a.bounds.top === b.bounds.top && a.bounds.bottom === b.bounds.bottom
+        && a.bounds.left === b.bounds.left && a.bounds.right === b.bounds.right;
+    }
+
+    function useNavGeometry(active, count) {
       const [geo, setGeo] = useState(null);
       useEffect(() => {
         if (!active) {
-          setGeo(null);
+          setGeo((prev) => (prev === null ? prev : null));
           return undefined;
         }
         let raf = 0;
@@ -197,40 +457,24 @@ window.__ModuleLoader__.load({
         const measure = () => {
           raf = 0;
           if (disposed) return;
-          const flow = flowEl();
-          const scroller = scrollerEl();
-          if (!flow || !scroller) {
-            setGeo((prev) => (prev === null ? prev : null));
-            return;
-          }
-          const fr = flow.getBoundingClientRect();
-          const sr = scroller.getBoundingClientRect();
-          if (fr.width < 50 || sr.height < 120) {
-            setGeo((prev) => (prev === null ? prev : null));
-            return;
-          }
-          const left = Math.max(8, Math.round(fr.left - 26));
-          const centerY = Math.round(sr.top + Math.min(sr.height, window.innerHeight - sr.top) * 0.46);
-          const maxHeight = Math.max(180, Math.min(580, Math.round(sr.height - 150)));
-          setGeo((prev) => (prev && prev.left === left && prev.top === centerY && prev.maxHeight === maxHeight
-            ? prev
-            : { left, top: centerY, maxHeight }));
+          const next = measureNav(count);
+          setGeo((prev) => (sameGeo(prev, next) ? prev : next));
         };
         const schedule = () => {
           if (!raf) raf = window.requestAnimationFrame(measure);
         };
         measure();
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
-        const flow = flowEl();
-        const scroller = scrollerEl();
         if (observer) {
-          if (flow) observer.observe(flow);
-          if (scroller && scroller !== flow && typeof scroller.getBoundingClientRect === "function") {
-            observer.observe(scroller);
+          const flow = activeFlowEl();
+          if (flow) {
+            observer.observe(flow);
+            const scroller = scrollerOf(flow);
+            if (scroller && typeof scroller.getBoundingClientRect === "function") observer.observe(scroller);
           }
         }
         window.addEventListener("resize", schedule);
-        const interval = window.setInterval(schedule, 1500);
+        const interval = window.setInterval(schedule, 1200);
         return () => {
           disposed = true;
           if (raf) window.cancelAnimationFrame(raf);
@@ -238,72 +482,75 @@ window.__ModuleLoader__.load({
           window.removeEventListener("resize", schedule);
           window.clearInterval(interval);
         };
-      }, [active]);
+      }, [active, count]);
       return geo;
     }
 
-    /** Scroll-spy over the transcript: which loaded Turn sits at the reading line. */
-    function useActiveTurn(loadedItems) {
-      const [activeTurn, setActiveTurn] = useState(null);
+    function scrollSpyTurn(items) {
+      const flow = activeFlowEl();
+      if (!flow || !items.length) return null;
+      const scroller = scrollerOf(flow);
+      const sr = scroller.getBoundingClientRect();
+      const line = sr.top + sr.height * 0.35;
+      let active = null;
+      for (const item of items) {
+        if (!item.loaded) continue;
+        const el = findTurnEl(item.turn, item.anchorKey);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= line) active = item.turn;
+        else if (active === null) {
+          active = item.turn;
+          break;
+        }
+      }
+      if (active === null) {
+        const first = items.find((item) => item.loaded);
+        active = first ? first.turn : items[0].turn;
+      }
+      return active;
+    }
+
+    /** Which Turn is being read: DSH's own rail state when available, else scroll-spy. */
+    function useActiveTurn(items) {
+      const [active, setActive] = useState(null);
+      const itemsRef = useRef(items);
+      itemsRef.current = items;
+      const count = items.length;
       useEffect(() => {
         let raf = 0;
         const compute = () => {
           raf = 0;
-          if (!loadedItems.length) {
-            setActiveTurn((prev) => (prev === null ? prev : null));
+          const list = itemsRef.current;
+          if (!list.length) {
+            setActive((prev) => (prev === null ? prev : null));
             return;
           }
-          const scroller = scrollerEl();
-          const sr = scroller.getBoundingClientRect();
-          const line = sr.top + sr.height * 0.35;
-          let active = null;
-          for (const item of loadedItems) {
-            const el = findTurnEl(item.turn, item.anchorKey);
-            if (!el) continue;
-            const r = el.getBoundingClientRect();
-            if (r.top <= line) active = item.turn;
-            else if (active === null) {
-              active = item.turn;
-              break;
-            }
-          }
-          if (active === null) active = loadedItems[0].turn;
-          setActiveTurn((prev) => (prev === active ? prev : active));
+          let next = nativeActiveTurn();
+          if (next === null) next = scrollSpyTurn(list);
+          if (next === null) next = list[0].turn;
+          setActive((prev) => (prev === next ? prev : next));
         };
         const schedule = () => {
           if (!raf) raf = window.requestAnimationFrame(compute);
         };
         compute();
-        const scroller = scrollerEl();
-        scroller.addEventListener("scroll", schedule, { passive: true });
+        const scroller = scrollerOf(activeFlowEl());
+        if (scroller && typeof scroller.addEventListener === "function") {
+          scroller.addEventListener("scroll", schedule, { passive: true });
+        }
         window.addEventListener("resize", schedule);
-        const interval = window.setInterval(schedule, 1200);
+        const interval = window.setInterval(schedule, 500);
         return () => {
           if (raf) window.cancelAnimationFrame(raf);
-          scroller.removeEventListener("scroll", schedule);
+          if (scroller && typeof scroller.removeEventListener === "function") {
+            scroller.removeEventListener("scroll", schedule);
+          }
           window.removeEventListener("resize", schedule);
           window.clearInterval(interval);
         };
-      }, [loadedItems]);
-      return [activeTurn, setActiveTurn];
-    }
-
-    /** Keep the active row/ticks visible inside their own scroller. */
-    function keepActiveVisible(container, activeTurn, expanded) {
-      if (!container || activeTurn === null) return;
-      const selector = expanded ? '[data-turn="' + activeTurn + '"]' : '[data-tick-turn="' + activeTurn + '"]';
-      let el = null;
-      try {
-        el = container.querySelector(selector);
-      } catch {
-        el = null;
-      }
-      if (!el) return;
-      const top = el.offsetTop;
-      const bottom = top + el.offsetHeight;
-      if (top < container.scrollTop + 8 || bottom > container.scrollTop + container.clientHeight - 8) {
-        container.scrollTop = Math.max(0, top - container.clientHeight / 2 + el.offsetHeight / 2);
-      }
+      }, [count]);
+      return [active, setActive];
     }
 
     /* ------------------------------------------------------------------ */
@@ -315,43 +562,66 @@ window.__ModuleLoader__.load({
       const style = document.createElement("style");
       style.id = STYLE_ID;
       style.textContent = `
-.dsh-mn-header-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#666);cursor:pointer;flex:0 0 auto}
-.dsh-mn-header-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#1f1f1f)}
+/* Header toggle */
+.dsh-mn-header-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#8a8b92);cursor:pointer;flex:0 0 auto}
+.dsh-mn-header-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#e8e8ea)}
 .dsh-mn-header-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4d6bfe);outline-offset:1px}
 .dsh-mn-header-btn.is-on{color:var(--dsw-alias-brand-primary,#4d6bfe)}
 .dsh-mn-header-btn svg{width:16px;height:16px;display:block}
-.dsh-mn{position:fixed;z-index:45;transform:translateY(-50%);display:flex;align-items:stretch;box-sizing:border-box;font-family:inherit;color:var(--dsw-alias-label-primary,#1f1f1f);pointer-events:auto}
-.dsh-mn.is-expanded{width:340px;max-width:min(340px,calc(100vw - 24px))}
-.dsh-mn-rail{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;width:18px;flex:0 0 18px;max-height:inherit;overflow-y:auto;overflow-x:hidden;padding:8px 0;box-sizing:border-box;scrollbar-width:none;cursor:default}
+
+/* Replace DSH's shipped turn rail: hidden but still mounted so its
+   navigation stays usable programmatically. */
+nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-events:none!important}
+
+/* Rail root: an invisible column pinned left of the transcript */
+.dsh-mn{position:fixed;z-index:60;pointer-events:none;user-select:none;-webkit-user-select:none;font-family:inherit;color:var(--dsw-alias-label-primary,#e8e8ea)}
+
+/* Collapsed: transparent tick column (7px bars, 12px + accent when active) */
+.dsh-mn-rail{display:flex;width:44px;height:100%;box-sizing:border-box;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;overflow:hidden;padding:14px 0;border:1px solid transparent;border-radius:12px;background:transparent;box-shadow:none;pointer-events:auto;touch-action:none;cursor:pointer;scrollbar-width:none;transition:none}
 .dsh-mn-rail::-webkit-scrollbar{display:none}
-.dsh-mn-tick{display:block;width:6px;height:6px;flex:0 0 auto;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 60%,transparent);opacity:.55}
-.dsh-mn-tick.is-active{width:10px;height:10px;background:var(--dsw-alias-brand-primary,#4d6bfe);opacity:1;box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 22%,transparent)}
-.dsh-mn.is-expanded .dsh-mn-rail{padding-top:10px}
-.dsh-mn-panel{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;margin-left:2px;max-height:inherit;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));border-radius:var(--dsw-radius-lg,12px);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,#fff)) 94%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:var(--dsw-elevation-panel,0 10px 30px rgba(0,0,0,.22));overflow:hidden}
-.dsh-mn-head{display:flex;align-items:center;gap:8px;padding:8px 8px 6px 12px;flex:0 0 auto}
-.dsh-mn-title{font-size:12px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
-.dsh-mn-count{font-size:11px;color:var(--dsw-alias-label-tertiary,#888);margin-right:auto;white-space:nowrap}
-.dsh-mn-pin{border:0;background:transparent;color:var(--dsw-alias-label-secondary,#666);font:inherit;font-size:11px;line-height:1;padding:5px 8px;border-radius:6px;cursor:pointer;white-space:nowrap}
-.dsh-mn-pin:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
-.dsh-mn-pin:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4d6bfe);outline-offset:1px}
-.dsh-mn-pin.is-on{color:var(--dsw-alias-brand-primary,#4d6bfe);background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 12%,transparent)}
-.dsh-mn-loading{padding:0 12px 6px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary,#666);flex:0 0 auto}
-.dsh-mn-list{display:flex;flex-direction:column;gap:1px;overflow-y:auto;overscroll-behavior:contain;padding:2px 6px 8px;scrollbar-width:thin}
-.dsh-mn-item{position:relative;display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-size:12.5px;line-height:1.45;padding:7px 8px;border-radius:8px;cursor:pointer}
-.dsh-mn-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
-.dsh-mn-item:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4d6bfe);outline-offset:-2px}
-.dsh-mn-item.is-active{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 12%,transparent);font-weight:600}
-.dsh-mn-item.is-active::before{content:"";position:absolute;left:2px;top:8px;bottom:8px;width:2.5px;border-radius:2px;background:var(--dsw-alias-brand-primary,#4d6bfe)}
-.dsh-mn-idx{flex:0 0 18px;width:18px;text-align:right;font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#999)}
-.dsh-mn-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-mn-item.is-loading .dsh-mn-text{opacity:.55}
-.dsh-mn-dot{flex:0 0 5px;width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#999);opacity:.5}
-[data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1}
-@keyframes dsh-mn-flash{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 42%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+.dsh-mn-marker{display:flex;width:42px;height:var(--dsh-mn-marker-height,32px);min-height:var(--dsh-mn-marker-height,32px);box-sizing:border-box;flex:0 0 var(--dsh-mn-marker-height,32px);align-items:center;justify-content:flex-start;padding:0 0 0 6px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#8a8b92);cursor:pointer;outline:none;transition:none}
+.dsh-mn-marker:focus-visible{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 55%,transparent)}
+.dsh-mn-dot{display:block;width:7px;height:2px;border-radius:999px;background:currentColor;opacity:.34;transition:none}
+.dsh-mn-marker:hover .dsh-mn-dot{opacity:.62}
+.dsh-mn-marker.is-active .dsh-mn-dot{width:12px;height:2px;opacity:1;background:var(--dsw-alias-brand-primary,#4d6bfe)}
+.dsh-mn-marker.is-busy .dsh-mn-dot{animation:dsh-mn-busy 1s ease-in-out infinite}
+@keyframes dsh-mn-busy{0%,to{opacity:.9}50%{opacity:.25}}
+
+/* Expanded: prompt list opens in place, right of the tick column */
+.dsh-mn-list{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent;padding:8px 0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:var(--dsw-elevation-panel,0 12px 34px rgba(20,24,32,.24));-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto}
+.dsh-mn-list::-webkit-scrollbar{width:6px}
+.dsh-mn-list::-webkit-scrollbar-track,.dsh-mn-list::-webkit-scrollbar-thumb{background:transparent;border-radius:6px}
+.dsh-mn-list:hover::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
+.dsh-mn-loading{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:28px;margin-bottom:4px;padding:0 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18));background:var(--dsw-alias-bg-layer-1,#1f1f23);color:var(--dsw-alias-label-secondary,#9a9aa2);font-size:11px;line-height:28px}
+.dsh-mn-row{display:flex;width:100%;height:32px;box-sizing:border-box;align-items:center;justify-content:flex-start;gap:9px;padding:0 12px 0 6px;border:0;border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary,#9a9aa2);font:inherit;font-size:12px;line-height:30px;text-align:right;cursor:pointer}
+.dsh-mn-row-text{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right}
+.dsh-mn-row-indicator{position:relative;flex:0 0 20px;width:20px;height:3px}
+.dsh-mn-row-indicator::before{content:"";position:absolute;left:0;top:50%;width:7px;height:2px;border-radius:999px;background:currentColor;opacity:.34;transform:translateY(-50%);transition:width .16s ease,opacity .16s ease}
+.dsh-mn-row.is-unloaded{opacity:.62}
+.dsh-mn-row:hover,.dsh-mn-row.is-preview,.dsh-mn-row:focus-visible{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary,#e8e8ea)}
+.dsh-mn-row[aria-current="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-brand-primary,#4d6bfe)}
+.dsh-mn-row[aria-current="true"] .dsh-mn-row-indicator::before{width:12px;height:2px;opacity:1}
+.dsh-mn-row:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 55%,transparent);outline-offset:-2px}
+
+/* Detail card: prompt + response preview, opens right of the list */
+.dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:var(--dsw-elevation-panel,0 12px 34px rgba(20,24,32,.24));-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
+.dsh-mn-role{display:table;margin-bottom:4px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:4px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#9a9aa2);font-size:10px;font-weight:600;line-height:1.4;white-space:nowrap}
+.dsh-mn-prompt{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;word-break:break-word;white-space:pre-wrap;font-size:12px;font-weight:600;line-height:1.55;color:var(--dsw-alias-label-primary,#e8e8ea)}
+.dsh-mn-answer{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18))}
+.dsh-mn-response{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:14;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:11px;font-weight:400;line-height:1.55;color:var(--dsw-alias-label-secondary,#9a9aa2)}
+
+/* Jump target flash */
+[data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1;border-radius:10px}
+@keyframes dsh-mn-flash{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 55%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+@media (prefers-reduced-motion:reduce){.dsh-mn-row-indicator::before{transition:none!important}[data-dsh-mn-flash]{animation:none!important}}
 `;
       document.head.appendChild(style);
       return () => {
-        try { style.remove(); } catch { /* ignore */ }
+        try {
+          style.remove();
+        } catch {
+          /* ignore */
+        }
       };
     }
 
@@ -374,6 +644,29 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /** Sample up to `MAX_MARKERS` turn positions evenly across the full list. */
+    function markerTurnIndices(count) {
+      const size = Math.min(MAX_MARKERS, Math.max(0, count));
+      const out = [];
+      for (let i = 0; i < size; i += 1) {
+        out.push(size === 1 ? 0 : Math.round((i * (count - 1)) / (size - 1)));
+      }
+      return out;
+    }
+
+    function nearestMarkerSlot(itemIndex, slots) {
+      let nearest = 0;
+      let best = Infinity;
+      for (let i = 0; i < slots.length; i += 1) {
+        const distance = Math.abs(slots[i] - itemIndex);
+        if (distance < best) {
+          best = distance;
+          nearest = i;
+        }
+      }
+      return nearest;
+    }
+
     function MessageNavSession(props) {
       const useChat = props.useChat;
       const useProjection = props.useProjection;
@@ -382,20 +675,29 @@ window.__ModuleLoader__.load({
       const outline = typeof useProjection === "function" ? useProjection("turnOutline") : undefined;
 
       const items = useMemo(() => mergeTurnItems(loaded, outline), [loaded, outline]);
-      const loadedItems = useMemo(() => (Array.isArray(loaded) ? loaded : EMPTY_ITEMS), [loaded]);
+      const count = items.length;
 
       const [prefs, setPrefs] = useState(readPrefs);
-      const [hovered, setHovered] = useState(false);
+      const [activeTurn, setActiveTurn] = useActiveTurn(items);
+      const [expanded, setExpanded] = useState(false);
+      const [detailTurn, setDetailTurn] = useState(null);
+      const [detailPos, setDetailPos] = useState(null);
+      const [listTop, setListTop] = useState(null);
       const [loadingTurn, setLoadingTurn] = useState(null);
-      const [activeTurn, setActiveTurn] = useActiveTurn(loadedItems);
 
+      const expandedRef = useRef(false);
+      expandedRef.current = expanded;
+      const rootRef = useRef(null);
       const listRef = useRef(null);
-      const railRef = useRef(null);
+      const detailRef = useRef(null);
+      const timerRef = useRef(0);
+      const idleRef = useRef(null);
+      const suppressRef = useRef(0);
       const loadingRef = useRef(false);
+      const centeredRef = useRef(false);
 
       const visible = !prefs.hidden;
-      const geo = useGeometry(visible && items.length > 0);
-      const expanded = hovered || prefs.pinned;
+      const geo = useNavGeometry(visible && count > 0, count);
 
       const updatePrefs = useCallback((patch) => {
         setPrefs((prev) => {
@@ -405,43 +707,201 @@ window.__ModuleLoader__.load({
         });
       }, []);
 
-      useEffect(() => {
-        keepActiveVisible(expanded ? listRef.current : railRef.current, activeTurn, expanded);
-      }, [expanded, activeTurn, items.length]);
+      const closePanel = useCallback(() => {
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = 0;
+        }
+        idleRef.current = null;
+        setExpanded(false);
+        setDetailTurn(null);
+        setDetailPos(null);
+      }, []);
 
-      const jumpTo = useCallback(async (item) => {
-        if (!item || loadingRef.current) return;
-        setActiveTurn(item.turn);
-        let el = findTurnEl(item.turn, item.anchorKey);
-        if (el) {
-          scrollToTurnEl(el);
+      const scheduleCollapse = useCallback(() => {
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = 0;
+          idleRef.current = null;
+          setExpanded(false);
+          setDetailTurn(null);
+        }, 120);
+      }, []);
+
+      useEffect(() => {
+        if (expanded) {
+          centeredRef.current = false;
+        } else {
+          idleRef.current = null;
+        }
+      }, [expanded]);
+
+      useEffect(() => () => {
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+      }, []);
+
+      useEffect(() => {
+        if (!visible && expandedRef.current) closePanel();
+      }, [visible, closePanel]);
+
+      // Keep the list inside the conversation pane vertically.
+      useLayout(() => {
+        if (!expanded || !geo || !listRef.current) return;
+        const height = listRef.current.getBoundingClientRect().height || 0;
+        const min = geo.bounds.top + 8;
+        const max = Math.max(min, geo.bounds.bottom - 8 - height);
+        const want = Math.round(clamp(geo.top, min, max));
+        setListTop((prev) => (prev === want ? prev : want));
+      });
+
+      // On open, scroll the active Turn row into the middle of the list.
+      useLayout(() => {
+        if (!expanded || !listRef.current || centeredRef.current) return;
+        const list = listRef.current;
+        if (activeTurn === null) return;
+        let row = null;
+        try {
+          row = list.querySelector('.dsh-mn-row[data-turn="' + activeTurn + '"]');
+        } catch {
+          row = null;
+        }
+        if (row) {
+          list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2);
+        }
+        centeredRef.current = true;
+      });
+
+      // Detail card follows the hovered row, clamped into the pane.
+      useLayout(() => {
+        if (!expanded || detailTurn === null || !geo) {
+          setDetailPos((prev) => (prev === null ? prev : null));
           return;
         }
-        // An unloaded (older) Turn: page history through the built-in load-older button.
-        loadingRef.current = true;
-        setLoadingTurn(item.turn);
+        const list = listRef.current;
+        const detail = detailRef.current;
+        if (!list || !detail) return;
+        let row = null;
         try {
-          const deadline = Date.now() + 30000;
-          while (!el && Date.now() < deadline) {
-            const button = findLoadOlderButton();
-            if (button && !button.disabled) {
-              button.click();
-              await sleep(320);
-            } else {
-              await sleep(240);
+          row = list.querySelector('.dsh-mn-row[data-turn="' + detailTurn + '"]');
+        } catch {
+          row = null;
+        }
+        if (!row) {
+          setDetailPos((prev) => (prev === null ? prev : null));
+          return;
+        }
+        const b = geo.bounds;
+        const margin = 8;
+        const gap = 8;
+        const left = geo.left + listWidthOf(geo) + gap;
+        const width = Math.round(Math.min(DETAIL_MAX_WIDTH, Math.max(0, b.right - left - margin)));
+        if (width < 120) {
+          setDetailPos((prev) => (prev === null ? prev : null));
+          return;
+        }
+        const maxHeight = Math.round(b.height - margin * 2);
+        const measured = Math.min(detail.getBoundingClientRect().height || 0, maxHeight);
+        const rowRect = row.getBoundingClientRect();
+        const minTop = b.top + margin;
+        const wantTop = Math.round(Math.max(minTop, Math.min(rowRect.top, Math.max(minTop, b.bottom - margin - measured))));
+        setDetailPos((prev) => (
+          prev && prev.left === left && prev.top === wantTop && prev.width === width && prev.maxHeight === maxHeight
+            ? prev
+            : { left, top: wantTop, width, maxHeight }
+        ));
+      });
+
+      const jumpTo = useCallback(async (item, index) => {
+        if (!item || loadingRef.current) return;
+        loadingRef.current = true;
+        suppressRef.current = Date.now() + 380;
+        closePanel();
+        setActiveTurn(item.turn);
+        const needsLoad = item.loaded === false;
+        if (needsLoad) setLoadingTurn(item.turn);
+        try {
+          // 1) Let DSH navigate (loads older pages, lands on the virtualized row).
+          const viaNative = await clickNativeMark(index, item.turn);
+          if (viaNative) {
+            if (needsLoad) {
+              await waitUntil(() => findTurnEl(item.turn, item.anchorKey) || nativeActiveTurn() === item.turn, 20000);
             }
-            el = findTurnEl(item.turn, item.anchorKey);
+            return;
           }
+          // 2) Fallback when the shipped rail is absent: page history ourselves.
+          let el = findTurnEl(item.turn, item.anchorKey);
+          if (!el) {
+            const deadline = Date.now() + 30000;
+            while (!el && Date.now() < deadline) {
+              const button = findLoadOlderButton();
+              if (button && !button.disabled) {
+                button.click();
+                await sleep(320);
+              } else {
+                await sleep(240);
+              }
+              el = findTurnEl(item.turn, item.anchorKey);
+            }
+            if (el) {
+              await sleep(60);
+              el = findTurnEl(item.turn, item.anchorKey) || el;
+            }
+          }
+          if (el) scrollToTurnEl(el);
         } finally {
           loadingRef.current = false;
           setLoadingTurn(null);
         }
-        if (el) {
-          await sleep(60);
-          el = findTurnEl(item.turn, item.anchorKey) || el;
-          scrollToTurnEl(el);
+      }, [closePanel, setActiveTurn]);
+
+      const handlePointerOver = useCallback((event) => {
+        if (!expandedRef.current) {
+          if (Date.now() < suppressRef.current) return;
+          if (timerRef.current) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = 0;
+          }
+          idleRef.current = { x: event.clientX || 0, y: event.clientY || 0 };
+          setExpanded(true);
+          return;
         }
-      }, [setActiveTurn]);
+        const target = event.target;
+        if (!target || typeof target.closest !== "function") return;
+        const row = target.closest(".dsh-mn-row");
+        if (!row) return;
+        if (idleRef.current) {
+          const dx = Math.abs((event.clientX || 0) - idleRef.current.x);
+          const dy = Math.abs((event.clientY || 0) - idleRef.current.y);
+          if (dx + dy < 4) return;
+          idleRef.current = null;
+        }
+        const turn = Number(row.getAttribute("data-turn"));
+        if (Number.isFinite(turn)) setDetailTurn((prev) => (prev === turn ? prev : turn));
+      }, []);
+
+      const handlePointerMove = useCallback((event) => {
+        if (!idleRef.current) return;
+        const dx = Math.abs((event.clientX || 0) - idleRef.current.x);
+        const dy = Math.abs((event.clientY || 0) - idleRef.current.y);
+        if (dx + dy >= 4) idleRef.current = null;
+      }, []);
+
+      const handlePointerOut = useCallback((event) => {
+        const next = event.relatedTarget;
+        if (next && rootRef.current && rootRef.current.contains(next)) return;
+        scheduleCollapse();
+      }, [scheduleCollapse]);
+
+      const handleKeyDown = useCallback((event) => {
+        if (event.key === "Escape" && expandedRef.current) {
+          try {
+            event.stopPropagation();
+          } catch {
+            /* ignore */
+          }
+          closePanel();
+        }
+      }, [closePanel]);
 
       const headerButton = h("button", {
         type: "button",
@@ -450,72 +910,168 @@ window.__ModuleLoader__.load({
         title: visible ? "隐藏左侧上下文预览" : "显示左侧上下文预览",
         "aria-label": visible ? "隐藏左侧上下文预览" : "显示左侧上下文预览",
         "aria-pressed": visible ? "true" : "false",
-        onClick: () => updatePrefs({ hidden: !prefs.hidden }),
+        onClick: () => {
+          closePanel();
+          updatePrefs({ hidden: !prefs.hidden });
+        },
       }, h(ListIcon));
 
-      let panel = null;
-      if (visible && geo && items.length > 0) {
-        const railTicks = h("div", {
-          className: "dsh-mn-rail",
-          key: "rail",
-          ref: railRef,
-          "aria-hidden": expanded ? "true" : undefined,
-        }, items.map((item) => h("span", {
-          key: item.turn,
-          "data-tick-turn": item.turn,
-          className: "dsh-mn-tick"
-            + (item.turn === activeTurn ? " is-active" : "")
-            + (item.turn === loadingTurn ? " is-loading" : ""),
-        })));
+      let overlay = null;
+      if (visible && geo && count > 0) {
+        const bounds = geo.bounds;
+        const listWidth = listWidthOf(geo);
+        const listMaxHeight = Math.round(bounds.height - 16);
+        const activeIndex = activeTurn === null ? -1 : items.findIndex((item) => item.turn === activeTurn);
+        const slots = markerTurnIndices(count);
+        const activeSlot = activeIndex >= 0 && slots.length ? nearestMarkerSlot(activeIndex, slots) : -1;
+        const loadingIndex = loadingTurn === null ? -1 : items.findIndex((item) => item.turn === loadingTurn);
+        const loadingSlot = loadingIndex >= 0 && slots.length ? nearestMarkerSlot(loadingIndex, slots) : -1;
 
-        const expandedPanel = expanded ? h("div", { className: "dsh-mn-panel", key: "panel" }, [
-          h("div", { className: "dsh-mn-head", key: "head" }, [
-            h("span", { className: "dsh-mn-title", key: "title" }, "上下文预览"),
-            h("span", { className: "dsh-mn-count", key: "count" }, items.length + " 条"),
-            h("button", {
-              type: "button",
-              key: "pin",
-              className: "dsh-mn-pin" + (prefs.pinned ? " is-on" : ""),
-              title: prefs.pinned ? "取消固定" : "固定展开",
-              "aria-pressed": prefs.pinned ? "true" : "false",
-              onClick: () => updatePrefs({ pinned: !prefs.pinned }),
-            }, prefs.pinned ? "已固定" : "固定"),
-          ]),
-          loadingTurn !== null
-            ? h("div", { className: "dsh-mn-loading", key: "loading" }, "正在加载更早消息…")
-            : null,
-          h("div", { className: "dsh-mn-list", key: "list", ref: listRef }, items.map((item, index) => {
-            const label = singleLine(item.prompt) || ("第 " + (index + 1) + " 轮提问");
+        let railEl = null;
+        if (!expanded) {
+          const markers = slots.map((itemIndex, slotIndex) => {
+            const item = items[itemIndex];
+            const active = slotIndex === activeSlot;
+            const busy = slotIndex === loadingSlot;
+            const label = "定位到第 " + (itemIndex + 1) + " 条用户消息";
             return h("button", {
               type: "button",
               key: item.turn,
+              className: "dsh-mn-marker" + (active ? " is-active" : "") + (busy ? " is-busy" : ""),
               "data-turn": item.turn,
-              className: "dsh-mn-item"
-                + (item.turn === activeTurn ? " is-active" : "")
-                + (item.turn === loadingTurn ? " is-loading" : ""),
+              "aria-label": label,
+              "aria-current": active ? "true" : undefined,
+              "aria-busy": busy ? "true" : undefined,
+              title: busy ? "正在加载更早消息…" : (promptPreview(item.prompt, 80) || ("第 " + (itemIndex + 1) + " 轮提问")),
+              onClick: () => {
+                void jumpTo(item, itemIndex);
+              },
+            }, h("span", { className: "dsh-mn-dot" }));
+          });
+          railEl = h("div", {
+            className: "dsh-mn-rail",
+            key: "rail",
+            role: "navigation",
+            "aria-label": "会话消息索引",
+            style: { height: geo.height + "px" },
+          }, markers);
+        }
+
+        let listEl = null;
+        if (expanded) {
+          const rows = [];
+          if (loadingTurn !== null) {
+            rows.push(h("div", { className: "dsh-mn-loading", key: "loading" }, "正在加载更早消息…"));
+          }
+          items.forEach((item, index) => {
+            const label = promptPreview(item.prompt, 240) || ("第 " + (index + 1) + " 轮");
+            const active = item.turn === activeTurn;
+            rows.push(h("button", {
+              type: "button",
+              key: item.turn,
+              "data-turn": item.turn,
+              "data-index": index,
+              className: "dsh-mn-row"
+                + (active ? " is-active" : "")
+                + (item.loaded ? "" : " is-unloaded")
+                + (item.turn === detailTurn ? " is-preview" : ""),
+              "aria-current": active ? "true" : undefined,
               title: label,
-              onClick: () => { void jumpTo(item); },
+              onClick: () => {
+                void jumpTo(item, index);
+              },
             }, [
-              h("span", { className: "dsh-mn-idx", key: "idx" }, String(index + 1).padStart(2, "0")),
-              h("span", { className: "dsh-mn-text", key: "text" }, label),
-              item.loaded ? null : h("span", { className: "dsh-mn-dot", key: "dot", title: "更早历史，点击加载" }),
-            ]);
-          })),
-        ]) : null;
+              h("span", { className: "dsh-mn-row-indicator", key: "indicator", "aria-hidden": "true" }),
+              h("span", { className: "dsh-mn-row-text", key: "text" }, label),
+            ]));
+          });
+          listEl = h("div", {
+            className: "dsh-mn-list",
+            key: "list",
+            ref: listRef,
+            role: "navigation",
+            "aria-label": "用户提示词列表",
+            style: {
+              left: geo.left + "px",
+              top: (listTop === null ? geo.top : listTop) + "px",
+              width: listWidth + "px",
+              maxHeight: listMaxHeight + "px",
+            },
+          }, rows);
+        }
 
-        const root = h("div", {
-          className: "dsh-mn" + (expanded ? " is-expanded" : "") + (prefs.pinned ? " is-pinned" : ""),
-          style: { left: geo.left + "px", top: geo.top + "px", maxHeight: geo.maxHeight + "px" },
-          onPointerEnter: () => setHovered(true),
-          onPointerLeave: () => setHovered(false),
-        }, expanded ? [railTicks, expandedPanel] : [railTicks]);
+        let detailEl = null;
+        if (expanded && detailTurn !== null) {
+          const detailIndex = items.findIndex((item) => item.turn === detailTurn);
+          const detailItem = detailIndex >= 0 ? items[detailIndex] : null;
+          if (detailItem) {
+            const detailLeft = geo.left + listWidth + 8;
+            const detailWidth = Math.round(Math.min(DETAIL_MAX_WIDTH, Math.max(0, bounds.right - detailLeft - 8)));
+            if (detailWidth >= 120) {
+              const promptText = multilineText(detailItem.prompt, 600) || ("第 " + (detailIndex + 1) + " 轮提问");
+              const responseText = multilineText(detailItem.response, 1600);
+              const pos = detailPos && detailPos.left === detailLeft && detailPos.width === detailWidth
+                ? detailPos
+                : null;
+              detailEl = h("div", {
+                className: "dsh-mn-detail",
+                key: "detail",
+                ref: detailRef,
+                role: "tooltip",
+                style: {
+                  left: detailLeft + "px",
+                  top: (pos ? pos.top : (listTop === null ? geo.top : listTop)) + "px",
+                  width: detailWidth + "px",
+                  maxHeight: listMaxHeight + "px",
+                  visibility: pos ? "visible" : "hidden",
+                },
+              }, [
+                h("span", { className: "dsh-mn-role", key: "role-user" }, "用户"),
+                h("div", { className: "dsh-mn-prompt", key: "prompt" }, promptText),
+                responseText
+                  ? h("div", { className: "dsh-mn-answer", key: "answer" }, [
+                      h("span", { className: "dsh-mn-role", key: "role-assistant" }, "助手"),
+                      h("div", { className: "dsh-mn-response", key: "response" }, responseText),
+                    ])
+                  : null,
+              ]);
+            }
+          }
+        }
 
-        panel = typeof createPortal === "function"
-          ? createPortal(root, document.body, "dsh-mn")
-          : root;
+        const children = [];
+        if (railEl) children.push(railEl);
+        if (listEl) children.push(listEl);
+        if (detailEl) children.push(detailEl);
+
+        overlay = h("div", {
+          className: "dsh-mn" + (expanded ? " is-expanded" : ""),
+          key: "overlay",
+          ref: rootRef,
+          "data-dsh-message-nav": "",
+          style: {
+            left: geo.left + "px",
+            top: geo.top + "px",
+            width: RAIL_WIDTH + "px",
+            height: geo.height + "px",
+            "--dsh-mn-marker-height": geo.markerHeight.toFixed(2) + "px",
+          },
+          onPointerOver: handlePointerOver,
+          onPointerOut: handlePointerOut,
+          onPointerMove: handlePointerMove,
+          onKeyDown: handleKeyDown,
+        }, children);
       }
 
+      const panel = overlay && ReactDOM && typeof ReactDOM.createPortal === "function"
+        ? ReactDOM.createPortal(overlay, document.body)
+        : null;
+
       return h(React.Fragment, null, headerButton, panel);
+    }
+
+    function listWidthOf(geo) {
+      return Math.max(160, Math.min(PANEL_MAX_WIDTH, Math.round((geo.bounds.width - 32) * 0.44)));
     }
 
     /* ------------------------------------------------------------------ */
@@ -525,10 +1081,6 @@ window.__ModuleLoader__.load({
     /** Cordis client services this plugin needs. */
     const inject = ["slots"];
 
-    /**
-     * Register the message-nav header entry; the floating rail/panel is ported
-     * from that session-scoped component so it always sees the current session.
-     */
     function apply(ctx) {
       ctx.effect(() => installStyles(), "dsh-message-nav: styles");
       if (!ctx.slots || typeof ctx.slots.inject !== "function") return;
@@ -541,7 +1093,7 @@ window.__ModuleLoader__.load({
 
     exports.apply = apply;
     exports.inject = inject;
-    exports._internals = { mergeTurnItems, normalizeOutline, singleLine };
+    exports._internals = { mergeTurnItems, normalizeOutline, singleLine, markerTurnIndices };
     return module.exports;
   },
 });
