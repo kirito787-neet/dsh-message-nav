@@ -1,6 +1,6 @@
 {
   "name": "dsh-message-nav",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "DeepSeek Harness 插件：在当前会话左侧显示上下文预览（用户提问索引）。贴边刻度列默认透明，悬浮原地展开，点击跳转到对应轮次，支持自动补拉更早历史。",
   "keywords": [
     "deepseek-harness",
