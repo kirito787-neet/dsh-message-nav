@@ -42,5 +42,13 @@
     "client": {
       "platform": "web"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kirito787-neet/dsh-message-nav.git"
+  },
+  "homepage": "https://github.com/kirito787-neet/dsh-message-nav#readme",
+  "bugs": {
+    "url": "https://github.com/kirito787-neet/dsh-message-nav/issues"
   }
 }

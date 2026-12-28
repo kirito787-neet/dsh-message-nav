@@ -26,16 +26,16 @@
 
 ```sh
 # 普通 DSH / web profile
-dsh plugin --profile web add github:kirito787-netizen/dsh-message-nav
+dsh plugin --profile web add github:kirito787-neet/dsh-message-nav
 
 # DSH Desktop：在 Desktop 自带终端里（裸 dsh 默认作用于当前 profile）
-dsh plugin --profile desktop add github:kirito787-netizen/dsh-message-nav
+dsh plugin --profile desktop add github:kirito787-neet/dsh-message-nav
 ```
 
 也可以从本地源码目录安装：
 
 ```sh
-git clone https://github.com/kirito787-netizen/dsh-message-nav.git
+git clone https://github.com/kirito787-neet/dsh-message-nav.git
 dsh plugin --profile web add ./dsh-message-nav
 ```
 
