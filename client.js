@@ -291,6 +291,63 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Full user prompt of a Turn, straight from the rendered transcript (DSH previews are clipped). */
+    function domUserText(turn, anchorKey) {
+      const flow = activeFlowEl();
+      if (!flow) return "";
+      let el = findAnchorEl(flow, anchorKey);
+      if (!el) {
+        try {
+          el = flow.querySelector('[data-chat-turn="' + Number(turn) + '"][data-chat-flow-kind="user"]');
+        } catch {
+          el = null;
+        }
+      }
+      if (!el) return "";
+      try {
+        return String(el.innerText || el.textContent || "").trim();
+      } catch {
+        return "";
+      }
+    }
+
+    const NOISE_SELECTOR = '[data-variant="think"], [data-step-process-body], [data-turn-trigger], [data-chat-flow-kind="tool-call"]';
+
+    /** Full prompt + answer of a Turn from the transcript DOM; null when the Turn is not loaded/mounted. */
+    function domTurnTexts(turn, anchorKey) {
+      const flow = activeFlowEl();
+      if (!flow) return null;
+      const prompt = domUserText(turn, anchorKey);
+      const parts = [];
+      let steps = [];
+      try {
+        steps = flow.querySelectorAll('[data-chat-turn="' + Number(turn) + '"][data-chat-flow-kind="assistant-step"]');
+      } catch {
+        steps = [];
+      }
+      for (const step of steps) {
+        let plain = "";
+        try {
+          plain = String(step.innerText || "").trim();
+        } catch {
+          plain = "";
+        }
+        if (!plain) continue; // collapsed reasoning / empty step
+        if (step.querySelector(NOISE_SELECTOR)) {
+          try {
+            const clone = step.cloneNode(true);
+            for (const noise of clone.querySelectorAll(NOISE_SELECTOR)) noise.remove();
+            plain = String(clone.textContent || "").trim();
+          } catch {
+            /* keep plain */
+          }
+        }
+        if (plain) parts.push(plain);
+      }
+      if (!prompt && !parts.length) return null;
+      return { prompt, response: parts.join("\n\n") };
+    }
+
     /** Fallback jump: scroll the transcript container to the turn element. */
     function scrollToTurnEl(el) {
       if (!el) return false;
@@ -603,9 +660,9 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 /* Detail card: prompt + response preview, opens right of the list */
 .dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:var(--dsw-elevation-panel,0 12px 34px rgba(20,24,32,.24));-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
 .dsh-mn-role{display:table;margin-bottom:4px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:4px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#9a9aa2);font-size:10px;font-weight:600;line-height:1.4;white-space:nowrap}
-.dsh-mn-prompt{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;word-break:break-word;white-space:pre-wrap;font-size:12px;font-weight:600;line-height:1.55;color:var(--dsw-alias-label-primary,#e8e8ea)}
+.dsh-mn-prompt{display:block;word-break:break-word;white-space:pre-wrap;font-size:12px;font-weight:600;line-height:1.55;color:var(--dsw-alias-label-primary,#e8e8ea)}
 .dsh-mn-answer{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18))}
-.dsh-mn-response{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:14;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:11px;font-weight:400;line-height:1.55;color:var(--dsw-alias-label-secondary,#9a9aa2)}
+.dsh-mn-response{display:block;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:11px;font-weight:400;line-height:1.55;color:var(--dsw-alias-label-secondary,#9a9aa2)}
 
 /* Jump target flash */
 [data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1;border-radius:10px}
@@ -965,7 +1022,8 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
             rows.push(h("div", { className: "dsh-mn-loading", key: "loading" }, "正在加载更早消息…"));
           }
           items.forEach((item, index) => {
-            const label = promptPreview(item.prompt, 240) || ("第 " + (index + 1) + " 轮");
+            const fullPrompt = item.loaded ? domUserText(item.turn, item.anchorKey) : "";
+            const label = promptPreview(fullPrompt || item.prompt, 240) || ("第 " + (index + 1) + " 轮");
             const active = item.turn === activeTurn;
             rows.push(h("button", {
               type: "button",
@@ -1009,8 +1067,10 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
             const detailLeft = geo.left + listWidth + 8;
             const detailWidth = Math.round(Math.min(DETAIL_MAX_WIDTH, Math.max(0, bounds.right - detailLeft - 8)));
             if (detailWidth >= 120) {
-              const promptText = multilineText(detailItem.prompt, 600) || ("第 " + (detailIndex + 1) + " 轮提问");
-              const responseText = multilineText(detailItem.response, 1600);
+              const domTexts = domTurnTexts(detailItem.turn, detailItem.anchorKey);
+              const promptText = multilineText((domTexts && domTexts.prompt) || detailItem.prompt, 6000)
+                || ("第 " + (detailIndex + 1) + " 轮提问");
+              const responseText = multilineText((domTexts && domTexts.response) || detailItem.response, 20000);
               const pos = detailPos && detailPos.left === detailLeft && detailPos.width === detailWidth
                 ? detailPos
                 : null;
