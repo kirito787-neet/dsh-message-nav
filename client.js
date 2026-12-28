@@ -22,6 +22,42 @@ window.__ModuleLoader__.load({
     const RAIL_CHROME = 30;
     const EMPTY_ITEMS = [];
 
+    /** 从正文容器上读取实际生效的主题变量（美化插件可能覆盖在容器而非 body 上）。 */
+    const THEME_VARS = [
+      "--dsw-alias-bg-base",
+      "--dsw-alias-bg-layer-1",
+      "--dsw-alias-bg-layer-2",
+      "--dsw-alias-border-l1",
+      "--dsw-alias-border-l2",
+      "--dsw-alias-border-l3",
+      "--dsw-alias-label-primary",
+      "--dsw-alias-label-secondary",
+      "--dsw-alias-label-tertiary",
+      "--dsw-alias-label-caption",
+      "--dsw-alias-brand-primary",
+      "--dsw-alias-interactive-bg-hover",
+      "--dsw-focus-ring-color",
+      "--dsw-radius-lg",
+      "--dsw-elevation-panel",
+    ];
+
+    function resolvedColorLuminance(value) {
+      if (!value) return null;
+      try {
+        const probe = document.createElement("span");
+        probe.style.color = value;
+        probe.style.display = "none";
+        document.body.appendChild(probe);
+        const rgb = window.getComputedStyle(probe).color;
+        probe.remove();
+        const m = rgb && rgb.match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)/);
+        if (!m) return null;
+        return (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255;
+      } catch {
+        return null;
+      }
+    }
+
     const selectNavigation = (snapshot) => (snapshot && snapshot.navigation ? snapshot.navigation.items() : EMPTY_ITEMS);
 
     function sleep(ms) {
@@ -635,8 +671,8 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 .dsh-mn-response{display:block;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:11px;font-weight:400;line-height:1.55;color:var(--dsw-alias-label-secondary,#9a9aa2)}
 
 
-/* 暗色主题：WorkDaddy 同款深色雾面玻璃（82% 面板底 + 深投影 + 微弱内发光） */
-body[data-ds-dark-theme] .dsh-mn-list,body[data-ds-dark-theme] .dsh-mn-detail{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#202126) 82%,transparent);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14));box-shadow:0 14px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
+/* 深色雾面玻璃：按覆盖层根节点的 is-dark（背景亮度 < 0.5）驱动，兼容美化插件强行换肤 */
+.dsh-mn.is-dark .dsh-mn-list,.dsh-mn.is-dark .dsh-mn-detail{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#202126) 82%,transparent);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14));box-shadow:0 14px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
 
 /* Jump target flash */
 [data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1;border-radius:10px}
@@ -709,6 +745,33 @@ body[data-ds-dark-theme] .dsh-mn-list,body[data-ds-dark-theme] .dsh-mn-detail{ba
       const centeredRef = useRef(false);
 
       const geo = useNavGeometry(count > 0, count);
+
+      // 主题适配：美化插件（eva-skins 等）常把 --dsw-alias-* 覆盖在会话容器上，
+      // 覆盖层挂在 body 下拿不到；这里直接从正文容器读值写到覆盖层根节点，
+      // 并按背景亮度决定用亮色还是暗色的雾面玻璃投影。
+      useEffect(() => {
+        if (count === 0) return undefined;
+        const apply = () => {
+          const root = rootRef.current;
+          const flow = activeFlowEl();
+          if (!root || !flow) return;
+          const cs = window.getComputedStyle(flow);
+          for (const name of THEME_VARS) {
+            let value = "";
+            try {
+              value = String(cs.getPropertyValue(name) || "").trim();
+            } catch {
+              value = "";
+            }
+            if (value) root.style.setProperty(name, value);
+          }
+          const luminance = resolvedColorLuminance(cs.getPropertyValue("--dsw-alias-bg-layer-1").trim());
+          if (luminance !== null) root.classList.toggle("is-dark", luminance < 0.5);
+        };
+        apply();
+        const interval = window.setInterval(apply, 1000);
+        return () => window.clearInterval(interval);
+      }, [count > 0]);
 
       const closePanel = useCallback(() => {
         if (timerRef.current) {
