@@ -10,17 +10,18 @@
 
 ## 它长什么样
 
-- **收起态**：紧贴对话正文列左侧沟槽的一条透明刻度列，每一轮提问一个小圆点；当前阅读到的轮次圆点更大并跟随主题强调色。
-- **悬浮展开**：鼠标移到刻度列上，原地向右展开面板（**不做滑动/淡入动画**，移开立即收起），列出本轮会话所有用户提问（单行省略，悬停看全文）。
-- **点击跳转**：点任意一条，平滑滚动到那一轮的用户消息并高亮当前项。
-- **滚动联动**：滚动对话正文时，刻度与列表的高亮自动跟着当前阅读位置走。
-- **按需补拉更早历史**：未加载的早期轮次也列在面板里（右侧带小圆点），点击后显示「正在加载更早消息…」，自动驱动 DSH 内置的「加载更早」分页，加载到位后跳转。
-- **固定 / 隐藏**：面板右上角「固定」按钮可常驻展开；会话标题栏右侧有一个列表图标按钮，随时隐藏/显示整条预览（状态记在 `localStorage` 的 `dsh-message-nav:v1`）。
-- **主题自适应**：颜色全部取 DSH 设计令牌（`--dsw-alias-*`），亮色/暗色主题下自动适配。
+- **收起态**：贴着侧边栏右缘（对话区左边界 + 8px）的一条透明刻度列，按轮次数量自适应高度并垂直居中（超过 20 轮时均匀抽样 20 个刻度覆盖全部轮次）；每轮提问一个 7px 短横刻度，当前阅读到的轮次刻度加长到 12px 并跟随主题强调色。
+- **悬浮展开**：鼠标移到刻度列上，原地向右展开用户提问列表面板（**不做滑动/淡入动画**，移开约 120ms 后收起）；每行 32px，左侧是刻度，右侧是单行提问（超出部分省略号）。
+- **二级详情卡**：鼠标停到列表某一行，列表右侧展开详情卡，显示「用户」该轮提问（最多 4 行）与「助手」回答摘要（最多 14 行）；随指针换行切换，并自动夹在可见对话区内。
+- **点击跳转**：点列表任意一行，面板立即收起并滚到那一轮的用户消息；当前轮次高亮同步到刻度、列表和 DSH 自己的轮次状态，跳转目标会闪一下描边。
+- **滚动联动**：滚动正文时高亮自动跟随当前阅读位置（优先读 DSH 轨道上的 `aria-current`，没有轨道时用可见性 scroll-spy 兜底）。
+- **更早历史**：完整轮次来自 `turnOutline` 投影，未加载的早期轮次也在列表里（颜色略淡）；点击后由 DSH 自带的轮次导航驱动分页加载并跳转，加载期间对应刻度闪烁；若没有轮次导航可点，则回退为自动点击「加载更早」按钮分页。
+- **隐藏开关**：会话标题栏右侧有一个列表图标按钮，一键隐藏/显示整条预览（状态记在 `localStorage` 的 `dsh-message-nav:v1`）。
+- **主题自适应**：颜色全部取 DSH 设计令牌（`--dsw-alias-*`），亮/暗主题自动适配；启用期间用 CSS 隐藏 DSH 自带的轮次轨道（仅 `visibility:hidden`，仍保留其导航能力）。
 
 ## 安装
 
-前置：DSH `0.1.7-rc.2` 及以上（Web 与 Desktop 均可）。
+前置：DSH `0.4.0-rc.1` 及以上（Web 与 Desktop 均可，已在 0.4.0-rc.1 上实测）。
 
 ### 从 GitHub 安装
 
@@ -79,7 +80,7 @@ dsh --profile web --dump-config | grep -n "dsh-message-nav\|message-nav"
 
 | key | 值 | 说明 |
 | --- | --- | --- |
-| `dsh-message-nav:v1` | `{"hidden":false,"pinned":false}` | `hidden` 隐藏整条预览；`pinned` 面板常驻展开 |
+| `dsh-message-nav:v1` | `{"hidden":false}` | `hidden` 隐藏整条预览 |
 
 ## 工作原理
 
@@ -87,8 +88,8 @@ dsh --profile web --dump-config | grep -n "dsh-message-nav\|message-nav"
 - **Client 半（`client.js`）**：`window.__ModuleLoader__.load` 形式的浏览器 bundle，零第三方依赖（只 `require("react")` / `require("react-dom")`）。
   - `apply(ctx)` 通过 `ctx.slots.inject("conversation.session.header.utilities", …)` 注册一个 session 作用域的轻量组件（`id: dsh-message-nav`，会话标题栏的显示/隐藏按钮）。
   - 组件使用该 slot 的标准 props：`useChat(s => s.navigation.items())`（已加载窗口的轮次、prompt/response 预览与锚点 key）和 `useProjection("turnOutline")`（整段会话的轮次大纲），按轮次合并成全量列表。
-  - 面板通过 `ReactDOM.createPortal` 挂到 `document.body`，用 `fixed` 定位贴在 `[data-chat-flow]` 正文列左侧；滚动时读取 `[data-chat-turn]` 节点位置做 scroll-spy。
-  - 点击跳转优先按 `anchorKey` / `data-chat-turn` 找 DOM 行，在 `[data-conversation-scroll]` 滚动容器里滚到阅读线；早期未加载轮次则循环点击内置「加载更早 / Load earlier」按钮分页，直到目标出现。
+  - 覆盖层用 `ReactDOM.createPortal` 挂到 `document.body`，`fixed` 定位在可见对话区（`[data-conversation-scroll]` 的滚动容器）左侧 + 8px；刻度列/列表/详情卡坐标都由实时 `getBoundingClientRect()` 计算，窗口缩放或切换会话时自动重算。
+  - 点击跳转优先直接点 DSH 自带轮次轨道里对应刻度的按钮（轨道被隐藏但保留在 React 树里），由 DSH 自己的 `navigateToTurn` 负责加载历史与虚拟列表重排；找不到轨道时回退为按 `anchorKey` / `data-chat-turn` 定位并手动滚动 + 点「加载更早」。
 - 不修改 DSH 源码，不引入新的 host 服务，不写后端数据；卸载插件即移除按钮与面板。
 
 ## 开发与验证
@@ -107,9 +108,9 @@ node scripts/verify.mjs
 
 ## 兼容性与已知限制
 
-- 依赖 DSH `0.1.7-rc.2` 的客户端 slot（`conversation.session.header.utilities`）与 Chat 快照（`navigation.items()` / `turnOutline` 投影）；DSH 仍在 developer preview，后续版本若变更这些契约需要跟着调整。
-- 跳转到未加载的早期轮次依赖 DSH 内置的「加载更早 / Load earlier」按钮（中文/英文界面已适配）；若未来改文案或移除该按钮，早期轮次的分页补拉会失效（已加载轮次仍可跳转）。
-- 只列出**用户提问**（每轮一条），不展开助手回复与工具调用；不替代 DSH 自带的右侧「轮次导航」圆点条，两者可同时使用。
+- 依赖 DSH `0.4.0-rc.1` 的客户端 slot（`conversation.session.header.utilities`）与 Chat 快照（`navigation.items()` / `turnOutline` 投影）以及自带的轮次轨道（`button[data-index]` + `aria-current`）；DSH 仍是 developer preview，后续版本若变更这些契约需要跟着调整。
+- 隐藏自带轨道用的是结构选择器 `nav:has(> div > div > button[data-index])`；若未来 DSH 改了轨道层级，轨道会自己露出来，插件其余部分仍可用（跳转会走手动滚动兜底）。
+- 只列出**用户提问**（每轮一条）与对应的回答摘要，不渲染 markdown（纯文本）；不替代 DSH 自带的轮次导航功能，而是按 WorkDaddy 的交互形态替换其呈现。
 
 ## 许可与致谢（参考上游）
 

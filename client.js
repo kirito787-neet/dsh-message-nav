@@ -427,11 +427,8 @@ window.__ModuleLoader__.load({
       const desired = Math.max(32, markerCount * 32 + RAIL_CHROME);
       const height = Math.round(Math.min(desired, bounds.height));
       const markerHeight = Math.max(1, Math.min(32, (height - RAIL_CHROME) / Math.max(1, markerCount)));
-      // Sit in the gutter right beside the transcript column; fall back to the
-      // conversation pane's left edge when the pane is too narrow.
-      let left = Math.round(fr.left - RAIL_WIDTH - 6);
-      if (left < bounds.left + 8) left = bounds.left + 8;
-      left = Math.max(bounds.left + 8, Math.min(left, bounds.right - RAIL_WIDTH - 4));
+      // Hug the conversation pane's left edge, right beside the sidebar.
+      const left = Math.round(bounds.left + 8);
       const top = Math.round(bounds.top + (bounds.height - height) / 2);
       return { left, top, height, markerHeight, bounds };
     }
@@ -855,12 +852,12 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       }, [closePanel, setActiveTurn]);
 
       const handlePointerOver = useCallback((event) => {
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = 0;
+        }
         if (!expandedRef.current) {
           if (Date.now() < suppressRef.current) return;
-          if (timerRef.current) {
-            window.clearTimeout(timerRef.current);
-            timerRef.current = 0;
-          }
           idleRef.current = { x: event.clientX || 0, y: event.clientY || 0 };
           setExpanded(true);
           return;
@@ -880,6 +877,10 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       }, []);
 
       const handlePointerMove = useCallback((event) => {
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = 0;
+        }
         if (!idleRef.current) return;
         const dx = Math.abs((event.clientX || 0) - idleRef.current.x);
         const dy = Math.abs((event.clientY || 0) - idleRef.current.y);
