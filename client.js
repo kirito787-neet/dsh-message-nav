@@ -14,7 +14,6 @@ window.__ModuleLoader__.load({
 
     const SLOT = "conversation.session.header.utilities";
     const STYLE_ID = "dsh-message-nav-style";
-    const STORAGE_KEY = "dsh-message-nav:v1";
     const LOAD_OLDER_RE = /加载更早|load earlier/i;
     const RAIL_WIDTH = 44;
     const PANEL_MAX_WIDTH = 300;
@@ -22,10 +21,6 @@ window.__ModuleLoader__.load({
     const MAX_MARKERS = 20;
     const RAIL_CHROME = 30;
     const EMPTY_ITEMS = [];
-
-    /* ------------------------------------------------------------------ */
-    /* small helpers                                                       */
-    /* ------------------------------------------------------------------ */
 
     const selectNavigation = (snapshot) => (snapshot && snapshot.navigation ? snapshot.navigation.items() : EMPTY_ITEMS);
 
@@ -59,24 +54,6 @@ window.__ModuleLoader__.load({
         await sleep(120);
       }
       return false;
-    }
-
-    function readPrefs() {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return { hidden: parsed.hidden === true };
-      } catch {
-        return { hidden: false };
-      }
-    }
-
-    function writePrefs(prefs) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-      } catch {
-        /* localStorage unavailable */
-      }
     }
 
     function normalizeOutline(outline) {
@@ -616,13 +593,6 @@ window.__ModuleLoader__.load({
       const style = document.createElement("style");
       style.id = STYLE_ID;
       style.textContent = `
-/* Header toggle */
-.dsh-mn-header-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#8a8b92);cursor:pointer;flex:0 0 auto}
-.dsh-mn-header-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#e8e8ea)}
-.dsh-mn-header-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4d6bfe);outline-offset:1px}
-.dsh-mn-header-btn.is-on{color:var(--dsw-alias-brand-primary,#4d6bfe)}
-.dsh-mn-header-btn svg{width:16px;height:16px;display:block}
-
 /* Replace DSH's shipped turn rail: hidden but still mounted so its
    navigation stays usable programmatically. */
 nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-events:none!important}
@@ -683,21 +653,6 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
     /* components                                                          */
     /* ------------------------------------------------------------------ */
 
-    function ListIcon() {
-      return h("svg", {
-        viewBox: "0 0 16 16",
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: 1.4,
-        strokeLinecap: "round",
-        "aria-hidden": "true",
-      }, [
-        h("path", { key: "l1", d: "M2.5 4h11" }),
-        h("path", { key: "l2", d: "M2.5 8h11" }),
-        h("path", { key: "l3", d: "M2.5 12h7" }),
-      ]);
-    }
-
     /** Sample up to `MAX_MARKERS` turn positions evenly across the full list. */
     function markerTurnIndices(count) {
       const size = Math.min(MAX_MARKERS, Math.max(0, count));
@@ -731,7 +686,6 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       const items = useMemo(() => mergeTurnItems(loaded, outline), [loaded, outline]);
       const count = items.length;
 
-      const [prefs, setPrefs] = useState(readPrefs);
       const [activeTurn, setActiveTurn] = useActiveTurn(items);
       const [expanded, setExpanded] = useState(false);
       const [detailTurn, setDetailTurn] = useState(null);
@@ -750,16 +704,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       const loadingRef = useRef(false);
       const centeredRef = useRef(false);
 
-      const visible = !prefs.hidden;
-      const geo = useNavGeometry(visible && count > 0, count);
-
-      const updatePrefs = useCallback((patch) => {
-        setPrefs((prev) => {
-          const next = { ...prev, ...patch };
-          writePrefs(next);
-          return next;
-        });
-      }, []);
+      const geo = useNavGeometry(count > 0, count);
 
       const closePanel = useCallback(() => {
         if (timerRef.current) {
@@ -793,10 +738,6 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       useEffect(() => () => {
         if (timerRef.current) window.clearTimeout(timerRef.current);
       }, []);
-
-      useEffect(() => {
-        if (!visible && expandedRef.current) closePanel();
-      }, [visible, closePanel]);
 
       // Keep the list inside the conversation pane vertically.
       useLayout(() => {
@@ -961,21 +902,8 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
         }
       }, [closePanel]);
 
-      const headerButton = h("button", {
-        type: "button",
-        key: "toggle",
-        className: "dsh-mn-header-btn" + (visible ? " is-on" : ""),
-        title: visible ? "隐藏左侧上下文预览" : "显示左侧上下文预览",
-        "aria-label": visible ? "隐藏左侧上下文预览" : "显示左侧上下文预览",
-        "aria-pressed": visible ? "true" : "false",
-        onClick: () => {
-          closePanel();
-          updatePrefs({ hidden: !prefs.hidden });
-        },
-      }, h(ListIcon));
-
       let overlay = null;
-      if (visible && geo && count > 0) {
+      if (geo && count > 0) {
         const bounds = geo.bounds;
         const listWidth = listWidthOf(geo);
         const listMaxHeight = Math.round(bounds.height - 16);
@@ -1128,7 +1056,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
         ? ReactDOM.createPortal(overlay, document.body)
         : null;
 
-      return h(React.Fragment, null, headerButton, panel);
+      return panel || null;
     }
 
     function listWidthOf(geo) {
