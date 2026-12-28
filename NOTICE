@@ -1,0 +1,42 @@
+dsh-message-nav
+Copyright (C) 2026 dsh-message-nav contributors
+
+This repository is an independent, community-maintained open-source plugin for
+DeepSeek Harness (DSH). It is not affiliated with, endorsed by, or sponsored by
+DeepSeek or the DeepSeek Harness team. "DeepSeek Harness", "DSH", "WorkBuddy"
+and related names, marks and assets belong to their respective owners. The
+plugin is licensed under the MIT License (see LICENSE).
+
+Third-party code and inspiration:
+
+- M87shaonv/workdaddy-M87, GNU Affero General Public License v3.0 or later,
+  Copyright (C) 2024-2026 WorkDaddy Contributors
+  https://github.com/M87shaonv/workdaddy-M87
+  Pulled locally as the requested reference source. The left-side message
+  navigation / context preview ("消息导航 / 会话消息索引 / 用户提示词列表")
+  behaviour and interaction model were studied from its scripts/inject.js and
+  docs/releases/v5.2.0.18.md: transparent edge-hugging tick rail, hover to
+  expand in place without slide/fade animation, 7px/12px tick sizes, theme
+  accent on the active tick, on-demand paging of older history, and the
+  hide/show switch. This plugin is a clean-room reimplementation on DSH's
+  public client slot APIs; no runtime code from workdaddy-M87 is copied,
+  linked or bundled. workdaddy-M87 itself is a community-maintained continuation
+  of WorkDaddy 1.2.23 and carries its own upstream licenses and notices.
+
+- deepseek-ai/deepseek-harness, MIT License, Copyright (c) DeepSeek
+  https://github.com/deepseek-ai/deepseek-harness
+  Official documentation and type declarations were used as the primary
+  reference for DSH client modules (dsh.client / exports["./client"]), Web
+  Client slots (ctx.slots.inject / ctx.slots.register), the
+  conversation.session.header.utilities slot, and the Chat snapshot
+  navigation / turnOutline projection consumed by this plugin. No source files
+  are copied.
+
+- anywhere-labs/dsh-desktop, MIT License
+  https://github.com/anywhere-labs/dsh-desktop
+  Desktop profile / plugin installation and restart notes were consulted for
+  the README install section.
+
+- Community tutorials consulted for packaging conventions only:
+  deepseek-plugin.org "写一个自己的插件"; SmileTao/dsh-plugin-dev-skill;
+  dshpluginhub.ai plugin listings.

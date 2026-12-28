@@ -1,0 +1,46 @@
+{
+  "name": "dsh-message-nav",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 插件：在当前会话左侧显示上下文预览（用户提问索引）。贴边刻度列默认透明，悬浮原地展开，点击跳转到对应轮次，支持自动补拉更早历史。",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "message-nav",
+    "message-index",
+    "context-preview",
+    "prompt-outline"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "scripts/verify.mjs",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node scripts/verify.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}
