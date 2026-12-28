@@ -612,7 +612,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 @keyframes dsh-mn-busy{0%,to{opacity:.9}50%{opacity:.25}}
 
 /* Expanded: prompt list opens in place, right of the tick column */
-.dsh-mn-list{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent;padding:8px 0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:var(--dsw-elevation-panel,0 12px 34px rgba(20,24,32,.24));-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto}
+.dsh-mn-list{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent;padding:8px 0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto}
 .dsh-mn-list::-webkit-scrollbar{width:6px}
 .dsh-mn-list::-webkit-scrollbar-track,.dsh-mn-list::-webkit-scrollbar-thumb{background:transparent;border-radius:6px}
 .dsh-mn-list:hover::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
@@ -628,11 +628,15 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 .dsh-mn-row:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 55%,transparent);outline-offset:-2px}
 
 /* Detail card: prompt + response preview, opens right of the list */
-.dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:var(--dsw-elevation-panel,0 12px 34px rgba(20,24,32,.24));-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
+.dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
 .dsh-mn-role{display:table;margin-bottom:4px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:4px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#9a9aa2);font-size:10px;font-weight:600;line-height:1.4;white-space:nowrap}
 .dsh-mn-prompt{display:block;word-break:break-word;white-space:pre-wrap;font-size:12px;font-weight:600;line-height:1.55;color:var(--dsw-alias-label-primary,#e8e8ea)}
 .dsh-mn-answer{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18))}
 .dsh-mn-response{display:block;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:11px;font-weight:400;line-height:1.55;color:var(--dsw-alias-label-secondary,#9a9aa2)}
+
+
+/* 暗色主题：WorkDaddy 同款深色雾面玻璃（82% 面板底 + 深投影 + 微弱内发光） */
+body[data-ds-dark-theme] .dsh-mn-list,body[data-ds-dark-theme] .dsh-mn-detail{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#202126) 82%,transparent);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14));box-shadow:0 14px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
 
 /* Jump target flash */
 [data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1;border-radius:10px}
