@@ -39,6 +39,8 @@ window.__ModuleLoader__.load({
       "--dsw-focus-ring-color",
       "--dsw-radius-lg",
       "--dsw-elevation-panel",
+      "--dsw-alias-tooltip-bg",
+      "--dsw-font-family",
     ];
 
     function resolvedColorLuminance(value) {
@@ -634,7 +636,7 @@ window.__ModuleLoader__.load({
 nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-events:none!important}
 
 /* Rail root: an invisible column pinned left of the transcript */
-.dsh-mn{position:fixed;z-index:60;pointer-events:none;user-select:none;-webkit-user-select:none;font-family:inherit;color:var(--dsw-alias-label-primary,#e8e8ea)}
+.dsh-mn{position:fixed;z-index:60;pointer-events:none;user-select:none;-webkit-user-select:none;font-family:var(--dsw-font-family,inherit);color:var(--dsw-alias-label-primary,#e8e8ea)}
 
 /* Collapsed: transparent tick column (7px bars, 12px + accent when active) */
 .dsh-mn-rail{display:flex;width:44px;height:100%;box-sizing:border-box;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;overflow:hidden;padding:14px 0;border:1px solid transparent;border-radius:12px;background:transparent;box-shadow:none;pointer-events:auto;touch-action:none;cursor:pointer;scrollbar-width:none;transition:none}
@@ -648,7 +650,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 @keyframes dsh-mn-busy{0%,to{opacity:.9}50%{opacity:.25}}
 
 /* Expanded: prompt list opens in place, right of the tick column */
-.dsh-mn-list{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent;padding:8px 0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto}
+.dsh-mn-list{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent;padding:8px 0;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-tooltip-bg,var(--dsw-alias-bg-layer-1,#1f1f23)) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto}
 .dsh-mn-list::-webkit-scrollbar{width:6px}
 .dsh-mn-list::-webkit-scrollbar-track,.dsh-mn-list::-webkit-scrollbar-thumb{background:transparent;border-radius:6px}
 .dsh-mn-list:hover::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3,rgba(128,128,128,.4))}
@@ -664,7 +666,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 .dsh-mn-row:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary,#4d6bfe) 55%,transparent);outline-offset:-2px}
 
 /* Detail card: prompt + response preview, opens right of the list */
-.dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1f1f23) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
+.dsh-mn-detail{position:fixed;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-tooltip-bg,var(--dsw-alias-bg-layer-1,#1f1f23)) 84%,transparent);color:var(--dsw-alias-label-primary,#e8e8ea);box-shadow:0 12px 34px rgba(20,24,32,.18),inset 0 1px 0 rgba(255,255,255,.38);-webkit-backdrop-filter:blur(16px) saturate(1.24);backdrop-filter:blur(16px) saturate(1.24);pointer-events:auto;user-select:text;-webkit-user-select:text;z-index:1}
 .dsh-mn-role{display:table;margin-bottom:4px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));border-radius:4px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#9a9aa2);font-size:10px;font-weight:600;line-height:1.4;white-space:nowrap}
 .dsh-mn-prompt{display:block;word-break:break-word;white-space:pre-wrap;font-size:12px;font-weight:600;line-height:1.55;color:var(--dsw-alias-label-primary,#e8e8ea)}
 .dsh-mn-answer{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18))}
@@ -672,7 +674,7 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
 
 
 /* 深色雾面玻璃：按覆盖层根节点的 is-dark（背景亮度 < 0.5）驱动，兼容美化插件强行换肤 */
-.dsh-mn.is-dark .dsh-mn-list,.dsh-mn.is-dark .dsh-mn-detail{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#202126) 82%,transparent);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14));box-shadow:0 14px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
+.dsh-mn.is-dark .dsh-mn-list,.dsh-mn.is-dark .dsh-mn-detail{background:color-mix(in srgb,var(--dsw-alias-tooltip-bg,var(--dsw-alias-bg-layer-1,#202126)) 82%,transparent);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14));box-shadow:0 14px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
 
 /* Jump target flash */
 [data-dsh-mn-flash]{animation:dsh-mn-flash 1.1s ease-out 1;border-radius:10px}
@@ -751,11 +753,18 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
       // 并按背景亮度决定用亮色还是暗色的雾面玻璃投影。
       useEffect(() => {
         if (count === 0) return undefined;
+        let raf = 0;
         const apply = () => {
+          raf = 0;
           const root = rootRef.current;
           const flow = activeFlowEl();
           if (!root || !flow) return;
-          const cs = window.getComputedStyle(flow);
+          let cs = null;
+          try {
+            cs = window.getComputedStyle(flow);
+          } catch {
+            return;
+          }
           for (const name of THEME_VARS) {
             let value = "";
             try {
@@ -763,14 +772,39 @@ nav:has(> div > div > button[data-index]){visibility:hidden!important;pointer-ev
             } catch {
               value = "";
             }
+            if (!value) {
+              // 容器上没定义时回退到 html（美化插件有时写在 documentElement 上）
+              try {
+                value = String(window.getComputedStyle(document.documentElement).getPropertyValue(name) || "").trim();
+              } catch {
+                value = "";
+              }
+            }
             if (value) root.style.setProperty(name, value);
           }
-          const luminance = resolvedColorLuminance(cs.getPropertyValue("--dsw-alias-bg-layer-1").trim());
+          let luminance = resolvedColorLuminance(cs.getPropertyValue("--dsw-alias-bg-layer-1").trim());
+          if (luminance === null) {
+            luminance = resolvedColorLuminance(root.style.getPropertyValue("--dsw-alias-bg-layer-1"));
+          }
           if (luminance !== null) root.classList.toggle("is-dark", luminance < 0.5);
         };
+        const schedule = () => {
+          if (!raf) raf = window.requestAnimationFrame(apply);
+        };
         apply();
-        const interval = window.setInterval(apply, 1000);
-        return () => window.clearInterval(interval);
+        // 美化插件改主题的三条路径都盯住：html/body 属性与内联样式、head 里的 <style> 注入/修改
+        const observer = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
+        if (observer) {
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-ds-theme-source", "data-ds-dark-theme", "class"] });
+          if (document.body) observer.observe(document.body, { attributes: true, attributeFilter: ["style", "data-ds-dark-theme", "class"] });
+          observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+        }
+        const interval = window.setInterval(schedule, 2000);
+        return () => {
+          if (raf) window.cancelAnimationFrame(raf);
+          if (observer) observer.disconnect();
+          window.clearInterval(interval);
+        };
       }, [count > 0]);
 
       const closePanel = useCallback(() => {

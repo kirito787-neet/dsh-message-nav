@@ -2,7 +2,7 @@
 
 **DeepSeek Harness（DSH）插件：在当前会话左手边显示「上下文预览」**——把这一场对话里你发过的每条提问列成贴边刻度列，鼠标悬浮原地展开完整列表，点击任意一条平滑跳转到对应轮次；更早的历史没加载时会显示「正在加载更早消息…」并自动翻页补拉。
 
-![version](https://img.shields.io/badge/version-0.1.3-2f6feb) ![license](https://img.shields.io/badge/license-MIT-3fb950) ![platform](https://img.shields.io/badge/platform-DSH%20Web%20%7C%20DSH%20Desktop-lightgrey)
+![version](https://img.shields.io/badge/version-0.1.4-2f6feb) ![license](https://img.shields.io/badge/license-MIT-3fb950) ![platform](https://img.shields.io/badge/platform-DSH%20Web%20%7C%20DSH%20Desktop-lightgrey)
 
 > **非官方开源插件**：dsh-message-nav 是 DeepSeek Harness 的社区扩展，与 DeepSeek 官方及其团队无隶属关系，也未经其背书或赞助。插件只在浏览器端读取当前会话界面已渲染的轮次数据，不修改 DSH 本体、不上传任何内容；"DeepSeek Harness"、"DSH" 等名称与资源归其权利人所有。请自行评估使用风险并遵守相关服务条款。
 
@@ -16,7 +16,7 @@
 - **点击跳转**：点列表任意一行，面板立即收起并滚到那一轮的用户消息；当前轮次高亮同步到刻度、列表和 DSH 自己的轮次状态，跳转目标会闪一下描边。
 - **滚动联动**：滚动正文时高亮自动跟随当前阅读位置（优先读 DSH 轨道上的 `aria-current`，没有轨道时用可见性 scroll-spy 兜底）。
 - **更早历史**：完整轮次来自 `turnOutline` 投影，未加载的早期轮次也在列表里（颜色略淡）；点击后由 DSH 自带的轮次导航驱动分页加载并跳转，加载期间对应刻度闪烁；若没有轮次导航可点，则回退为自动点击「加载更早」按钮分页。
-- **主题自适应 / 美化插件兼容**：颜色全部取 DSH 设计令牌（`--dsw-alias-*`），且直接从会话容器上读取实际生效值——`dsh-eva-skins` 等美化插件把令牌覆盖在容器上时面板也会跟随；深浅玻璃按背景亮度自动判定；列表与详情卡使用 WorkDaddy 同款雾面玻璃（`backdrop-filter: blur(16px) saturate(1.24)` + 84%/82% 面板底 + 外投影 + 顶部内发光，暗色切换为深投影与微弱内发光）；启用期间用 CSS 隐藏 DSH 自带的轮次轨道（仅 `visibility:hidden`，仍保留其导航能力）。
+- **主题自适应 / 美化插件兼容**：颜色全部取 DSH 设计令牌（`--dsw-alias-*`），且直接从会话容器上读取实际生效值——`dsh-eva-skins` 等美化插件把令牌覆盖在容器上时面板也会跟随；深浅玻璃按背景亮度自动判定，主题变化通过 MutationObserver（html/body 属性、head 样式注入）即时跟随；主题定义了 `--dsw-alias-tooltip-bg` 时面板底色直接采用同款气泡表面；列表与详情卡使用 WorkDaddy 同款雾面玻璃（`backdrop-filter: blur(16px) saturate(1.24)` + 84%/82% 面板底 + 外投影 + 顶部内发光，暗色切换为深投影与微弱内发光）；启用期间用 CSS 隐藏 DSH 自带的轮次轨道（仅 `visibility:hidden`，仍保留其导航能力）。
 
 ## 截图
 
